@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="theme-color" content="#c0392b"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <title>Cusano's LOTO</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;}
+    body{background:#f4f4f4;font-family:Arial,sans-serif;}
+    input,select,textarea,button{font-family:Arial,sans-serif;}
+  </style>
+</head>
+<body>
+<div id="root"><p style="padding:2rem;font-family:Arial">Loading app...</p></div>
+
+<script>
+// Load React from CDN then boot the app
+function loadScript(src, cb) {
+  var s = document.createElement('script');
+  s.src = src;
+  s.onload = cb;
+  s.onerror = function(){ document.getElementById('root').innerHTML='<p style="padding:2rem;color:red">Failed to load: ' + src + '</p>'; };
+  document.head.appendChild(s);
+}
+
+loadScript('https://unpkg.com/react@18/umd/react.development.js', function(){
+  loadScript('https://unpkg.com/react-dom@18/umd/react-dom.development.js', function(){
+    loadScript('https://unpkg.com/@babel/standalone/babel.min.js', function(){
+      // Inject the app script after all libraries are ready
+      var appScript = document.createElement('script');
+      appScript.type = 'text/babel';
+      appScript.textContent = APP_CODE;
+      document.body.appendChild(appScript);
+      Babel.transformScriptTags();
+    });
+  });
+});
+</script>
+
+<script>
+var APP_CODE = `
+const { useState, useRef } = React;
+
+const DEPARTMENTS = ["Mixing","Dividing & Rounding","Proofing","Baking / Ovens","Cooling & Depanning","Slicing & Packaging","Sanitation","Maintenance","Utilities / Boiler Room","Refrigeration / Freezer"];
+const ENERGY_TYPES = [
+  {label:"Electrical",color:"#c0392b",icon:"E"},
+  {label:"Pneumatic",color:"#27ae60",icon:"P"},
+  {label:"Hydraulic",color:"#2980b9",icon:"H"},
+  {label:"Natural Gas",color:"#e67e22",icon:"G"},
+  {label:"Steam",color:"#8e44ad",icon:"S"},
+  {label:"Thermal",color:"#e74c3c",icon:"T"},
+  {label:"Gravitational",color:"#7f8c8d",icon:"GR"},
+  {label:"Chemical",color:"#16a085",icon:"C"},
+  {label:"Water Pressure",color:"#2980b9",icon:"W"},
+];
+const LOCK_TYPES = ["Ball valve lockout","Lock and hasp","Circuit breaker lockout","Pneumatic lockout","Cable lockout","Multi-lock hasp","Plug lockout","Gate valve lockout"];
+const STATUS_COLORS = {Active:"#27ae60","Needs Review":"#e67e22",Archived:"#7f8c8d"};
+
+function genId(){return String(Math.floor(1000+Math.random()*8999));}
+function toISO(){return new Date().toISOString().split("T")[0];}
+function addYear(iso){var d=new Date(iso);d.setFullYear(d.getFullYear()+1);return d.toISOString().split("T")[0];}
+function fmt(iso){if(!iso)return"";var p=iso.split("-");return p[1]+"/"+p[2]+"/"+p[0];}
+function eColor(t){var e=ENERGY_TYPES.find(function(x){return x.label===t;});return e?e.color:"#555";}
+function eIcon(t){var e=ENERGY_TYPES.find(function(x){return x.label===t;});return e?e.icon:"?";}
+
+var INIT=[{
+  id:"1400",facility:"Cusano's Baking Company",location:"Coconut Creek, FL",
+  equipment:"Bread Slicer - Bagger #1",department:"Slicing & Packaging",
+  createdDate:"2024-12-18",revisedDate:"2024-03-27",revision:2,
+  status:"Needs Review",reviewDue:"2025-12-18",
+  authorizedEmployees:["J. Martinez","T. Williams"],
+  hazards:"Rotating slicing blades, pinch points, pneumatic pressure, electrical shock (480V), unexpected start-up",
+  lockoutPoints:[
+    {id:1,label:"P-1",name:"Main Air Pressure Feed Ball Valve",energyType:"Pneumatic",voltage:"120PSI",location:"Back side of machine.",method:"Turn valve to off position and lock out.",device:"Ball valve lockout",verification:"Verify pressure has bled off.",photo:null},
+    {id:2,label:"E-1",name:"Main Power Disconnect for Bagger & Slicer",energyType:"Electrical",voltage:"480V",location:"Back side of machine.",method:"Turn disconnect to off position and lock out.",device:"Lock and hasp",verification:"Attempt restart at all control panels.",photo:null}
+  ],
+  shutdownSteps:[
+    {step:"Notify Employees",desc:"Notify all affected employees that servicing is required and the machine must be shut down and locked out."},
+    {step:"Review Lockout Procedure",desc:"Identify the type and magnitude of the energy, understand the hazards, and know the methods to control the energy."},
+    {step:"Perform Machine Stop",desc:"Shut down by normal stopping procedure (depress stop button, open switch, close valve, etc.)."},
+    {step:"Isolate Energy",desc:"De-activate the energy isolating devices so the machine is isolated from all energy sources."},
+    {step:"Lockout Energy",desc:"Lock out and tagout the energy isolating devices with assigned individual locks and tags."},
+    {step:"Dissipate Energy",desc:"Dissipate or restrain stored or residual energy by grounding, repositioning, blocking, or bleeding down."},
+    {step:"Attempt Restart",desc:"Verify isolation by operating normal controls. Confirm equipment will not operate. Return controls to neutral."}
+  ],
+  restoreSteps:[
+    {step:"Check Machine",desc:"Ensure nonessential items are removed and components are operationally intact."},
+    {step:"Check Area",desc:"Ensure all employees are safely positioned or removed from the area."},
+    {step:"Verify Machine",desc:"Verify that controls are in neutral."},
+    {step:"Remove Lockout",desc:"Remove locks, tags, and lockout devices and re-energize in reverse order."},
+    {step:"Notify Employees",desc:"Notify affected employees that servicing is completed and the machine is ready for use."}
+  ],
+  reviews:[{date:"2024-12-18",reviewer:"Safety Manager",notes:"Initial creation",passed:true}]
+}];
+
+function defShutdown(){return[
+  {step:"Notify Employees",desc:"Notify all affected employees that servicing is required and the machine must be shut down and locked out."},
+  {step:"Review Lockout Procedure",desc:"Identify the energy types, understand the hazards, and know the methods to control them."},
+  {step:"Perform Machine Stop",desc:"Shut down by normal stopping procedure."},
+  {step:"Isolate Energy",desc:"De-activate all energy isolating devices."},
+  {step:"Lockout Energy",desc:"Lock out and tagout all energy isolating devices."},
+  {step:"Dissipate Energy",desc:"Dissipate or restrain all stored or residual energy."},
+  {step:"Attempt Restart",desc:"Verify isolation by attempting to operate the equipment. Return controls to neutral."}
+];}
+function defRestore(){return[
+  {step:"Check Machine",desc:"Ensure nonessential items are removed and components are intact."},
+  {step:"Check Area",desc:"Ensure all employees are safely positioned or removed."},
+  {step:"Verify Machine",desc:"Verify controls are in neutral."},
+  {step:"Remove Lockout",desc:"Remove locks and tags and re-energize in reverse order."},
+  {step:"Notify Employees",desc:"Notify employees that servicing is complete and machine is ready."}
+];}
+
+function ReviewModal(props){
+  var modal=props.modal,onClose=props.onClose,onSubmit=props.onSubmit,s=props.s,RED=props.RED;
+  var _a=useState(""),reviewer=_a[0],setReviewer=_a[1];
+  var _b=useState(""),notes=_b[0],setNotes=_b[1];
+  var _c=useState(true),passed=_c[0],setPassed=_c[1];
+  return React.createElement("div",{style:{position:"fixed",inset:0,background:"rgba(0,0,0,0.55)",display:"flex",alignItems:"center",justifyContent:"center",zIndex:999}},
+    React.createElement("div",{style:{background:"#fff",borderRadius:6,border:"2px solid "+RED,padding:"1.5rem",width:"min(460px,92vw)"}},
+      React.createElement("div",{style:{fontWeight:700,fontSize:16,color:RED,marginBottom:14,borderBottom:"2px solid "+RED,paddingBottom:8}},"Annual Procedure Review"),
+      React.createElement("div",{style:{marginBottom:12}},
+        React.createElement("label",{style:s.label},"Reviewer name and title"),
+        React.createElement("input",{style:s.input,value:reviewer,onChange:function(e){setReviewer(e.target.value);},placeholder:"Full name and title"})
+      ),
+      React.createElement("div",{style:{marginBottom:12}},
+        React.createElement("label",{style:s.label},"Review outcome"),
+        React.createElement("div",{style:{display:"flex",gap:8}},
+          React.createElement("button",{style:{...s.btn(passed?"green":"default"),flex:1},onClick:function(){setPassed(true);}},"Pass - no changes needed"),
+          React.createElement("button",{style:{...s.btn(!passed?"red":"default"),flex:1},onClick:function(){setPassed(false);}},"Fail - revisions required")
+        )
+      ),
+      React.createElement("div",{style:{marginBottom:16}},
+        React.createElement("label",{style:s.label},"Notes"),
+        React.createElement("textarea",{style:{...s.input,minHeight:80},value:notes,onChange:function(e){setNotes(e.target.value);},placeholder:"Observations, required changes..."})
+      ),
+      React.createElement("div",{style:{display:"flex",gap:8,justifyContent:"flex-end"}},
+        React.createElement("button",{style:s.btn(),onClick:onClose},"Cancel"),
+        React.createElement("button",{style:s.btn("red"),onClick:function(){
+          if(!reviewer.trim()){alert("Reviewer name required.");return;}
+          onSubmit({procedureId:modal.procedureId,reviewer:reviewer,notes:notes,passed:passed});
+        }},"Submit Review")
+      )
+    )
+  );
+}
+
+function App(){
+  var _a=useState(function(){
+    try{var d=localStorage.getItem("cusanos_loto_v2");return d?JSON.parse(d):INIT;}catch(e){return INIT;}
+  }),procedures=_a[0],setProcedures=_a[1];
+  var _b=useState("dashboard"),view=_b[0],setView=_b[1];
+  var _c=useState(null),selected=_c[0],setSelected=_c[1];
+  var _d=useState(null),form=_d[0],setForm=_d[1];
+  var _e=useState(null),reviewModal=_e[0],setReviewModal=_e[1];
+  var fileRefs=useRef({});
+  var RED="#c0392b",GREEN="#1e8449";
+
+  var s={
+    app:{fontFamily:"Arial,sans-serif",color:"#1a1a1a",maxWidth:960,margin:"0 auto",padding:"1rem",fontSize:14},
+    hbar:{background:RED,color:"#fff",padding:"10px 18px",display:"flex",alignItems:"center",justifyContent:"space-between",borderRadius:4,marginBottom:16},
+    btn:function(v){v=v||"default";return{padding:"6px 14px",border:"1px solid #bbb",borderRadius:4,background:v==="red"?RED:v==="green"?GREEN:v==="dark"?"#333":"#f5f5f5",color:(v==="red"||v==="green"||v==="dark")?"#fff":"#333",cursor:"pointer",fontSize:13,fontWeight:500};},
+    card:{border:"1px solid #d0d0d0",borderRadius:4,padding:"12px 16px",marginBottom:12,background:"#fff"},
+    label:{fontSize:12,color:"#555",marginBottom:3,display:"block",fontWeight:600},
+    input:{width:"100%",padding:"6px 8px",border:"1px solid #bbb",borderRadius:3,fontSize:13,background:"#fff",color:"#1a1a1a",boxSizing:"border-box"},
+    select:{width:"100%",padding:"6px 8px",border:"1px solid #bbb",borderRadius:3,fontSize:13,background:"#fff",color:"#1a1a1a",boxSizing:"border-box"},
+    g2:{display:"grid",gridTemplateColumns:"1fr 1fr",gap:12},
+    banner:function(c){return{background:c,color:"#fff",padding:"8px 16px",fontWeight:700,fontSize:14,borderRadius:3,marginBottom:8,marginTop:16,textTransform:"uppercase"};},
+    th:{background:"#1a1a1a",color:"#fff",padding:"7px 10px",fontSize:12,fontWeight:700,textAlign:"left",border:"1px solid #555"},
+    td:{padding:"8px 10px",fontSize:13,verticalAlign:"top",border:"1px solid #e0e0e0"},
+    mbox:{background:"#f8f8f8",border:"1px solid #e0e0e0",borderRadius:4,padding:"10px 14px",textAlign:"center"},
+    snum:function(c){return{minWidth:28,height:28,borderRadius:"50%",background:c,color:"#fff",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,fontSize:13,flexShrink:0};},
+    badge:function(c){return{display:"inline-block",padding:"2px 8px",borderRadius:3,fontSize:12,fontWeight:700,background:c+"33",color:c};},
+  };
+
+  function persist(next){try{localStorage.setItem("cusanos_loto_v2",JSON.stringify(next));}catch(e){}}
+
+  var duesSoon=procedures.filter(function(p){var d=(new Date(p.reviewDue)-new Date())/86400000;return d<=30&&d>=0;});
+  var overdue=procedures.filter(function(p){return new Date(p.reviewDue)<new Date();});
+
+  function openNew(){
+    var c=toISO();
+    setForm({id:genId(),facility:"Cusano's Baking Company",location:"Coconut Creek, FL",equipment:"",department:DEPARTMENTS[0],createdDate:c,revisedDate:c,revision:1,status:"Active",reviewDue:addYear(c),authorizedEmployees:[],hazards:"",lockoutPoints:[],shutdownSteps:defShutdown(),restoreSteps:defRestore(),reviews:[]});
+    setView("edit");
+  }
+  function openEdit(p){setForm(JSON.parse(JSON.stringify(p)));setView("edit");}
+  function saveProc(){
+    if(!form.equipment.trim()){alert("Equipment name required.");return;}
+    var u=Object.assign({},form,{revisedDate:toISO()});
+    setProcedures(function(prev){
+      var i=prev.findIndex(function(p){return p.id===form.id;});
+      var n=i>=0?prev.map(function(p,j){return j===i?u:p;}):[].concat(prev,[u]);
+      persist(n);return n;
+    });
+    setSelected(u);setView("detail");
+  }
+  function delProc(id){
+    if(!confirm("Delete this procedure?"))return;
+    setProcedures(function(prev){var n=prev.filter(function(p){return p.id!==id;});persist(n);return n;});
+    setView("dashboard");
+  }
+  function submitReview(rv){
+    setProcedures(function(prev){
+      var n=prev.map(function(p){
+        if(p.id!==rv.procedureId)return p;
+        return Object.assign({},p,{
+          reviews:[].concat(p.reviews,[{date:toISO(),reviewer:rv.reviewer,notes:rv.notes,passed:rv.passed}]),
+          reviewDue:addYear(toISO()),revisedDate:toISO(),
+          revision:rv.passed?p.revision+1:p.revision,
+          status:rv.passed?"Active":"Needs Review"
+        });
+      });
+      persist(n);return n;
+    });
+    setReviewModal(null);
+  }
+  function handlePhoto(lpId,e){
+    var file=e.target.files[0];if(!file)return;
+    var r=new FileReader();
+    r.onload=function(ev){setForm(function(f){return Object.assign({},f,{lockoutPoints:f.lockoutPoints.map(function(lp){return lp.id===lpId?Object.assign({},lp,{photo:ev.target.result}):lp;})});});};
+    r.readAsDataURL(file);
+  }
+  function updLP(id,key,val){setForm(function(f){return Object.assign({},f,{lockoutPoints:f.lockoutPoints.map(function(lp){return lp.id===id?Object.assign({},lp,{[key]:val}):lp;})});});}
+
+  // DASHBOARD
+  if(view==="dashboard") return (
+    <div style={s.app}>
+      <div style={s.hbar}>
+        <div>
+          <div style={{fontWeight:700,fontSize:18}}>Lockout/Tagout Procedures</div>
+          <div style={{fontSize:12,opacity:0.85,marginTop:2}}>Cusano's Bakery Safety Management System · OSHA 29 CFR 1910.147</div>
+        </div>
+        <button style={s.btn("dark")} onClick={openNew}>+ New Procedure</button>
+      </div>
+      <div style={{display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:10,marginBottom:16}}>
+        {[["Total",procedures.length,"#333"],["Active",procedures.filter(p=>p.status==="Active").length,GREEN],["Due Soon",duesSoon.length,"#e67e22"],["Overdue",overdue.length,RED]].map(function(m){return(
+          <div key={m[0]} style={s.mbox}><div style={{fontSize:26,fontWeight:700,color:m[2]}}>{m[1]}</div><div style={{fontSize:11,color:"#666",marginTop:2}}>{m[0]}</div></div>
+        );})}
+      </div>
+      {(overdue.length>0||duesSoon.length>0)&&(
+        <div style={{border:"1px solid "+RED,borderLeft:"4px solid "+RED,borderRadius:4,padding:"10px 14px",marginBottom:16,background:"#fff5f5"}}>
+          <div style={{fontWeight:700,color:RED,marginBottom:6,fontSize:13}}>ACTION REQUIRED</div>
+          {overdue.map(p=><div key={p.id} style={{fontSize:13,marginBottom:3}}><b style={{color:RED}}>OVERDUE</b> — {p.equipment} — due {fmt(p.reviewDue)}</div>)}
+          {duesSoon.map(p=><div key={p.id} style={{fontSize:13,marginBottom:3}}><b style={{color:"#e67e22"}}>DUE SOON</b> — {p.equipment} — due {fmt(p.reviewDue)}</div>)}
+        </div>
+      )}
+      {DEPARTMENTS.map(function(dept){
+        var dp=procedures.filter(function(p){return p.department===dept;});
+        if(!dp.length)return null;
+        return(
+          <div key={dept} style={{marginBottom:18}}>
+            <div style={{fontWeight:700,fontSize:12,color:"#555",textTransform:"uppercase",letterSpacing:"0.06em",borderBottom:"2px solid #e0e0e0",paddingBottom:4,marginBottom:8}}>{dept}</div>
+            {dp.map(function(p){
+              var isOD=new Date(p.reviewDue)<new Date();
+              var isDS=!isOD&&(new Date(p.reviewDue)-new Date())/86400000<=30;
+              return(
+                <div key={p.id} style={{border:"1px solid #d0d0d0",borderRadius:4,padding:"10px 14px",marginBottom:8,background:"#fff",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"space-between"}}
+                  onClick={function(){setSelected(p);setView("detail");}}>
+                  <div style={{display:"flex",alignItems:"center",gap:12}}>
+                    <div style={{background:"#f0f0f0",border:"1px solid #ddd",borderRadius:3,padding:"4px 10px",fontWeight:700,fontSize:13,textAlign:"center"}}>ID# {p.id}</div>
+                    <div>
+                      <div style={{fontWeight:700,fontSize:14}}>{p.equipment}</div>
+                      <div style={{fontSize:12,color:"#666"}}>{p.location} · {p.lockoutPoints.length} lockout point{p.lockoutPoints.length!==1?"s":""} · Rev {p.revision}</div>
+                    </div>
+                  </div>
+                  <div style={{display:"flex",gap:6,alignItems:"center"}}>
+                    {isOD&&<span style={s.badge(RED)}>OVERDUE</span>}
+                    {isDS&&<span style={s.badge("#e67e22")}>DUE SOON</span>}
+                    <span style={s.badge(STATUS_COLORS[p.status])}>{p.status}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  // DETAIL
+  if(view==="detail"&&selected){
+    var proc=procedures.find(function(p){return p.id===selected.id;})||selected;
+    var isOD=new Date(proc.reviewDue)<new Date();
+    return(
+      <div style={s.app}>
+        <div style={{display:"flex",gap:8,marginBottom:14,flexWrap:"wrap"}}>
+          <button style={s.btn()} onClick={function(){setView("dashboard");}}>← Back</button>
+          <div style={{flex:1}}/>
+          <button style={s.btn("green")} onClick={function(){setReviewModal({procedureId:proc.id});}}>Annual Review</button>
+          <button style={s.btn()} onClick={function(){openEdit(proc);}}>Edit</button>
+          <button style={s.btn("red")} onClick={function(){delProc(proc.id);}}>Delete</button>
+        </div>
+        <div style={{border:"2px solid "+RED,borderRadius:4,overflow:"hidden",marginBottom:14}}>
+          <div style={{background:RED,padding:"10px 16px",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+            <div style={{color:"#fff",fontWeight:700,fontSize:16}}>Cusano's Baking Company — Lockout/Tagout Posted Procedure</div>
+            <div style={{color:"#fff",fontSize:12}}>OSHA 29 CFR 1910.147</div>
+          </div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 2fr 1fr",borderBottom:"1px solid #e0e0e0"}}>
+            <div style={{padding:"8px 12px",borderRight:"1px solid #e0e0e0",fontSize:12}}>
+              <div><b>ID#:</b> {proc.id}</div><div><b>Created:</b> {fmt(proc.createdDate)}</div><div><b>Revised:</b> {fmt(proc.revisedDate)}</div>
+            </div>
+            <div style={{padding:"8px 12px",borderRight:"1px solid #e0e0e0",fontSize:12}}>
+              <div><b>Facility:</b> {proc.facility}</div><div><b>Description:</b> {proc.equipment}</div><div><b>Department:</b> {proc.department}</div>
+            </div>
+            <div style={{padding:"8px 12px",fontSize:12}}>
+              <div><b>Location:</b> {proc.location}</div><div><b>Revision:</b> {proc.revision}</div>
+              <div style={{marginTop:4,display:"flex",gap:4,flexWrap:"wrap"}}>
+                <span style={s.badge(STATUS_COLORS[proc.status])}>{proc.status}</span>
+                {isOD&&<span style={s.badge(RED)}>OVERDUE</span>}
+              </div>
+            </div>
+          </div>
+          <div style={{display:"flex",alignItems:"stretch"}}>
+            <div style={{background:RED,color:"#fff",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:"12px 20px",fontWeight:700,minWidth:90,textAlign:"center"}}>
+              <div style={{fontSize:32,fontWeight:700}}>{proc.lockoutPoints.length}</div>
+              <div style={{fontSize:13}}>Lockout<br/>Points</div>
+            </div>
+            <div style={{padding:"10px 14px",fontSize:13,flex:1}}>
+              <b>Note:</b> This procedure establishes requirements for the lockout of energy isolating devices whenever maintenance or servicing is done. Only trained Authorized employees may use this procedure.
+              {proc.hazards&&<div style={{marginTop:6}}><b>Hazards:</b> {proc.hazards}</div>}
+              {proc.authorizedEmployees.length>0&&<div style={{marginTop:4}}><b>Authorized:</b> {proc.authorizedEmployees.join(", ")}</div>}
+            </div>
+          </div>
+        </div>
+
+        <div style={s.banner(RED)}>Lockout Application Process</div>
+        <div style={{background:"#fff",border:"1px solid #e0e0e0",padding:"8px 12px",marginBottom:14,fontSize:13,borderRadius:3}}>
+          1. Notify affected personnel. 2. Properly shut down machine. 3. Isolate all energy sources. 4. Apply lockout devices, locks and tags. 5. Verify total de-energization.
+        </div>
+
+        {proc.lockoutPoints.length>0&&(
+          <div style={{display:"grid",gridTemplateColumns:"repeat("+Math.min(proc.lockoutPoints.length,3)+",1fr)",gap:12,marginBottom:14}}>
+            {proc.lockoutPoints.map(function(lp){return(
+              <div key={lp.id} style={{textAlign:"center"}}>
+                <div style={{fontSize:13,fontWeight:600,marginBottom:6}}>{lp.name}</div>
+                {lp.photo
+                  ?<img src={lp.photo} alt={lp.name} style={{width:"100%",maxHeight:200,objectFit:"cover",border:"1px solid #ddd",borderRadius:3}}/>
+                  :<div style={{height:160,background:"#f5f5f5",border:"2px dashed #ccc",borderRadius:3,display:"flex",alignItems:"center",justifyContent:"center",color:"#aaa",fontSize:12}}>No photo — edit to add</div>
+                }
+                <div style={{marginTop:6,display:"inline-flex",alignItems:"center",gap:6,background:eColor(lp.energyType),color:"#fff",padding:"4px 12px",borderRadius:3,fontWeight:700,fontSize:13}}>
+                  {eIcon(lp.energyType)} {lp.label}
+                </div>
+              </div>
+            );})}
+          </div>
+        )}
+
+        <table style={{width:"100%",borderCollapse:"collapse",marginBottom:14,fontSize:13}}>
+          <thead><tr>{["#","Energy Source","Location","Method","Device","Verification"].map(function(h){return <th key={h} style={s.th}>{h}</th>;})}</tr></thead>
+          <tbody>{proc.lockoutPoints.map(function(lp,i){return(
+            <tr key={lp.id} style={{background:i%2===0?"#fff":"#fafafa"}}>
+              <td style={{...s.td,textAlign:"center"}}>
+                <div style={{display:"inline-flex",flexDirection:"column",alignItems:"center",background:eColor(lp.energyType),color:"#fff",padding:"3px 8px",borderRadius:3,fontSize:11,fontWeight:700,minWidth:50}}>
+                  <span>{eIcon(lp.energyType)} {lp.label}</span><span style={{fontSize:10,opacity:0.85}}>{lp.voltage}</span>
+                </div>
+              </td>
+              <td style={s.td}><b>{lp.energyType}</b><br/><span style={{fontSize:11,color:"#666"}}>{lp.name}</span></td>
+              <td style={s.td}>{lp.location}</td>
+              <td style={s.td}>{lp.method}</td>
+              <td style={s.td}>{lp.device}</td>
+              <td style={s.td}>{lp.verification}</td>
+            </tr>
+          );})}
+          </tbody>
+        </table>
+
+        <div style={s.banner(RED)}>Verification of Energy Isolation</div>
+        <div style={{background:"#fff",border:"1px solid #e0e0e0",padding:"8px 12px",marginBottom:14,fontSize:13,borderRadius:3}}>
+          Verify all energy sources are isolated and at Zero Energy State by attempting to start the machine with normal operating controls.
+        </div>
+
+        <div style={s.banner(RED)}>Shutdown, Lock, Tag and Test Sequence</div>
+        <table style={{width:"100%",borderCollapse:"collapse",marginBottom:14,fontSize:13}}>
+          <thead><tr>{["#","Step","Description"].map(function(h){return <th key={h} style={s.th}>{h}</th>;})}</tr></thead>
+          <tbody>{proc.shutdownSteps.map(function(r,i){return(
+            <tr key={i} style={{background:i%2===0?"#fff":"#fafafa"}}>
+              <td style={{...s.td,textAlign:"center",width:40}}><div style={{...s.snum(RED),margin:"0 auto"}}>{i+1}</div></td>
+              <td style={{...s.td,fontWeight:700,width:160}}>{r.step}</td>
+              <td style={s.td}>{r.desc}</td>
+            </tr>
+          );})}
+          </tbody>
+        </table>
+
+        <div style={s.banner(GREEN)}>Restore to Service Sequence</div>
+        <table style={{width:"100%",borderCollapse:"collapse",marginBottom:14,fontSize:13}}>
+          <thead><tr>{["#","Step","Description"].map(function(h){return <th key={h} style={s.th}>{h}</th>;})}</tr></thead>
+          <tbody>{proc.restoreSteps.map(function(r,i){return(
+            <tr key={i} style={{background:i%2===0?"#fff":"#fafafa"}}>
+              <td style={{...s.td,textAlign:"center",width:40}}><div style={{...s.snum(GREEN),margin:"0 auto"}}>{i+1}</div></td>
+              <td style={{...s.td,fontWeight:700,width:160}}>{r.step}</td>
+              <td style={s.td}>{r.desc}</td>
+            </tr>
+          );})}
+          </tbody>
+        </table>
+
+        <div style={s.banner("#555")}>Annual Review History</div>
+        {proc.reviews.length===0
+          ?<div style={{...s.card,color:"#888",fontSize:13}}>No reviews on record.</div>
+          :<table style={{width:"100%",borderCollapse:"collapse",marginBottom:14,fontSize:13}}>
+            <thead><tr>{["Date","Reviewer","Outcome","Notes","Next Due"].map(function(h){return <th key={h} style={s.th}>{h}</th>;})}</tr></thead>
+            <tbody>{proc.reviews.map(function(r,i){return(
+              <tr key={i} style={{background:i%2===0?"#fff":"#fafafa"}}>
+                <td style={s.td}>{fmt(r.date)}</td>
+                <td style={s.td}>{r.reviewer}</td>
+                <td style={s.td}><span style={s.badge(r.passed?GREEN:RED)}>{r.passed?"Passed":"Failed"}</span></td>
+                <td style={s.td}>{r.notes||"—"}</td>
+                <td style={s.td}>{fmt(proc.reviewDue)}</td>
+              </tr>
+            );})}
+            </tbody>
+          </table>
+        }
+        <div style={{fontSize:11,color:"#999",textAlign:"right",marginTop:8}}>Reference: OSHA 29 CFR 1910.147, Appendix A</div>
+        {reviewModal&&<ReviewModal modal={reviewModal} onClose={function(){setReviewModal(null);}} onSubmit={submitReview} s={s} RED={RED}/>}
+      </div>
+    );
+  }
+
+  // EDIT
+  if(view==="edit"&&form){
+    function setF(k,v){setForm(function(f){return Object.assign({},f,{[k]:v});});}
+    function addLP(){setForm(function(f){return Object.assign({},f,{lockoutPoints:[].concat(f.lockoutPoints,[{id:Date.now(),label:"",name:"",energyType:"Electrical",voltage:"",location:"",method:"",device:LOCK_TYPES[0],verification:"",photo:null}])});});}
+    function remLP(id){setForm(function(f){return Object.assign({},f,{lockoutPoints:f.lockoutPoints.filter(function(lp){return lp.id!==id;})});});}
+    function setShut(i,k,v){setForm(function(f){var a=f.shutdownSteps.slice();a[i]=Object.assign({},a[i],{[k]:v});return Object.assign({},f,{shutdownSteps:a});});}
+    function setRest(i,k,v){setForm(function(f){var a=f.restoreSteps.slice();a[i]=Object.assign({},a[i],{[k]:v});return Object.assign({},f,{restoreSteps:a});});}
+    return(
+      <div style={s.app}>
+        <div style={{display:"flex",gap:8,marginBottom:16,alignItems:"center"}}>
+          <button style={s.btn()} onClick={function(){setView(selected?"detail":"dashboard");setForm(null);}}>← Cancel</button>
+          <div style={{fontWeight:700,fontSize:16,flex:1}}>{form.equipment||"New Procedure"}</div>
+          <button style={s.btn("red")} onClick={saveProc}>Save Procedure</button>
+        </div>
+        <div style={s.card}>
+          <div style={{fontWeight:700,fontSize:13,marginBottom:12,color:RED,textTransform:"uppercase"}}>Equipment and Facility Information</div>
+          <div style={s.g2}>
+            <div style={{marginBottom:10}}><label style={s.label}>ID #</label><input style={s.input} value={form.id} onChange={function(e){setF("id",e.target.value);}}/></div>
+            <div style={{marginBottom:10}}><label style={s.label}>Equipment name *</label><input style={s.input} value={form.equipment} onChange={function(e){setF("equipment",e.target.value);}} placeholder="e.g. Bread Slicer - Bagger #1"/></div>
+            <div style={{marginBottom:10}}><label style={s.label}>Facility</label><input style={s.input} value={form.facility} onChange={function(e){setF("facility",e.target.value);}}/></div>
+            <div style={{marginBottom:10}}><label style={s.label}>Location</label><input style={s.input} value={form.location} onChange={function(e){setF("location",e.target.value);}}/></div>
+            <div style={{marginBottom:10}}><label style={s.label}>Department</label>
+              <select style={s.select} value={form.department} onChange={function(e){setF("department",e.target.value);}}>
+                {DEPARTMENTS.map(function(d){return <option key={d}>{d}</option>;})}
+              </select>
+            </div>
+            <div style={{marginBottom:10}}><label style={s.label}>Status</label>
+              <select style={s.select} value={form.status} onChange={function(e){setF("status",e.target.value);}}>
+                {Object.keys(STATUS_COLORS).map(function(st){return <option key={st}>{st}</option>;})}
+              </select>
+            </div>
+            <div style={{marginBottom:10}}><label style={s.label}>Review due date</label><input type="date" style={s.input} value={form.reviewDue} onChange={function(e){setF("reviewDue",e.target.value);}}/></div>
+          </div>
+          <div style={{marginBottom:10}}><label style={s.label}>Hazards present</label><textarea style={{...s.input,minHeight:60}} value={form.hazards} onChange={function(e){setF("hazards",e.target.value);}} placeholder="List all hazardous energy sources and physical dangers..."/></div>
+          <div>
+            <label style={s.label}>Authorized employees (press Enter after each name)</label>
+            <div style={{display:"flex",flexWrap:"wrap",gap:6,marginBottom:6}}>
+              {form.authorizedEmployees.map(function(e,i){return(
+                <span key={i} style={{...s.badge("#2980b9"),cursor:"pointer",fontSize:12}} onClick={function(){setF("authorizedEmployees",form.authorizedEmployees.filter(function(_,j){return j!==i;}));}}>
+                  {e} x
+                </span>
+              );})}
+            </div>
+            <input style={{...s.input,maxWidth:280}} placeholder="Name and title, then Enter"
+              onKeyDown={function(e){if(e.key==="Enter"&&e.target.value.trim()){setF("authorizedEmployees",[].concat(form.authorizedEmployees,[e.target.value.trim()]));e.target.value="";}}}/>
+          </div>
+        </div>
+        <div style={s.card}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+            <div style={{fontWeight:700,fontSize:13,color:RED,textTransform:"uppercase"}}>Lockout Points</div>
+            <button style={s.btn("red")} onClick={addLP}>+ Add Lockout Point</button>
+          </div>
+          {form.lockoutPoints.length===0&&<div style={{color:"#999",fontSize:13}}>No lockout points yet. Add at least one.</div>}
+          {form.lockoutPoints.map(function(lp,i){return(
+            <div key={lp.id} style={{border:"1px solid #d0d0d0",borderRadius:4,padding:"12px 14px",marginBottom:12}}>
+              <div style={{display:"flex",justifyContent:"space-between",marginBottom:10}}>
+                <div style={{fontWeight:700,color:RED}}>Lockout Point {i+1}</div>
+                <button style={{...s.btn("red"),padding:"3px 10px",fontSize:12}} onClick={function(){remLP(lp.id);}}>Remove</button>
+              </div>
+              <div style={s.g2}>
+                <div style={{marginBottom:8}}><label style={s.label}>Label (e.g. E-1, P-1)</label><input style={s.input} value={lp.label} onChange={function(e){updLP(lp.id,"label",e.target.value);}} placeholder="E-1"/></div>
+                <div style={{marginBottom:8}}><label style={s.label}>Point name</label><input style={s.input} value={lp.name} onChange={function(e){updLP(lp.id,"name",e.target.value);}} placeholder="Main Power Disconnect"/></div>
+                <div style={{marginBottom:8}}><label style={s.label}>Energy type</label>
+                  <select style={s.select} value={lp.energyType} onChange={function(e){updLP(lp.id,"energyType",e.target.value);}}>
+                    {ENERGY_TYPES.map(function(t){return <option key={t.label}>{t.label}</option>;})}
+                  </select>
+                </div>
+                <div style={{marginBottom:8}}><label style={s.label}>Voltage / pressure / rating</label><input style={s.input} value={lp.voltage} onChange={function(e){updLP(lp.id,"voltage",e.target.value);}} placeholder="480V / 120PSI"/></div>
+                <div style={{marginBottom:8}}><label style={s.label}>Physical location</label><input style={s.input} value={lp.location} onChange={function(e){updLP(lp.id,"location",e.target.value);}}/></div>
+                <div style={{marginBottom:8}}><label style={s.label}>Lockout device</label>
+                  <select style={s.select} value={lp.device} onChange={function(e){updLP(lp.id,"device",e.target.value);}}>
+                    {LOCK_TYPES.map(function(t){return <option key={t}>{t}</option>;})}
+                  </select>
+                </div>
+                <div style={{marginBottom:8}}><label style={s.label}>Method / instructions</label><input style={s.input} value={lp.method} onChange={function(e){updLP(lp.id,"method",e.target.value);}}/></div>
+                <div style={{marginBottom:8}}><label style={s.label}>Verification step</label><input style={s.input} value={lp.verification} onChange={function(e){updLP(lp.id,"verification",e.target.value);}}/></div>
+              </div>
+              <div>
+                <label style={s.label}>Photo of lockout point</label>
+                {lp.photo
+                  ?<div><img src={lp.photo} alt="" style={{maxWidth:"100%",maxHeight:180,borderRadius:3,border:"1px solid #ddd",marginBottom:6,display:"block"}}/><button style={{...s.btn("red"),fontSize:12,padding:"3px 10px"}} onClick={function(){updLP(lp.id,"photo",null);}}>Remove photo</button></div>
+                  :<div>
+                    <input ref={function(el){fileRefs.current[lp.id]=el;}} type="file" accept="image/*" style={{display:"none"}} onChange={function(e){handlePhoto(lp.id,e);}}/>
+                    <button style={s.btn()} onClick={function(){fileRefs.current[lp.id]&&fileRefs.current[lp.id].click();}}>Upload photo</button>
+                  </div>
+                }
+              </div>
+            </div>
+          );})}
+        </div>
+        <div style={s.card}>
+          <div style={{fontWeight:700,fontSize:13,color:RED,textTransform:"uppercase",marginBottom:12}}>Shutdown Sequence</div>
+          {form.shutdownSteps.map(function(r,i){return(
+            <div key={i} style={{display:"flex",gap:10,marginBottom:8,alignItems:"flex-start"}}>
+              <div style={{...s.snum(RED),marginTop:6}}>{i+1}</div>
+              <div style={{flex:1,display:"grid",gridTemplateColumns:"160px 1fr",gap:8}}>
+                <input style={s.input} value={r.step} onChange={function(e){setShut(i,"step",e.target.value);}} placeholder="Step name"/>
+                <input style={s.input} value={r.desc} onChange={function(e){setShut(i,"desc",e.target.value);}} placeholder="Description"/>
+              </div>
+            </div>
+          );})}
+        </div>
+        <div style={s.card}>
+          <div style={{fontWeight:700,fontSize:13,color:GREEN,textTransform:"uppercase",marginBottom:12}}>Restore to Service Sequence</div>
+          {form.restoreSteps.map(function(r,i){return(
+            <div key={i} style={{display:"flex",gap:10,marginBottom:8,alignItems:"flex-start"}}>
+              <div style={{...s.snum(GREEN),marginTop:6}}>{i+1}</div>
+              <div style={{flex:1,display:"grid",gridTemplateColumns:"160px 1fr",gap:8}}>
+                <input style={s.input} value={r.step} onChange={function(e){setRest(i,"step",e.target.value);}} placeholder="Step name"/>
+                <input style={s.input} value={r.desc} onChange={function(e){setRest(i,"desc",e.target.value);}} placeholder="Description"/>
+              </div>
+            </div>
+          );})}
+        </div>
+      </div>
+    );
+  }
+  return null;
+}
+
+var rootEl=document.getElementById("root");
+var root=ReactDOM.createRoot(rootEl);
+root.render(React.createElement(App,null));
+`;
+</script>
+
+<script>
+  if('serviceWorker' in navigator){
+    window.addEventListener('load',function(){
+      navigator.serviceWorker.register('sw.js');
+    });
+  }
+</script>
+</body>
+</html>
